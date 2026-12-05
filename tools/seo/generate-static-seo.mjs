@@ -102,7 +102,7 @@ async function readJson(relativePath) {
 }
 
 function toAbsoluteUrl(siteUrl, route) {
-	return `${siteUrl}${route === '/' ? '' : route}`;
+	return `${siteUrl}${route === '/' ? '' : `${route}/`}`;
 }
 
 function trimTrailingSlash(value) {

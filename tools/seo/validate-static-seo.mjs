@@ -15,7 +15,9 @@ const imageManifest = JSON.parse(
 	await readFile(path.join(root, 'tools/seo/image-prompts.json'), 'utf8'),
 ).assets;
 assert.deepEqual(
-	imageManifest.map((asset) => company.siteUrl + (asset.route === '/' ? '' : asset.route)).sort(),
+	imageManifest
+		.map((asset) => company.siteUrl + (asset.route === '/' ? '' : `${asset.route}/`))
+		.sort(),
 	[...urls].sort(),
 	'Image manifest and public sitemap routes differ',
 );
@@ -31,10 +33,14 @@ function attributes(tag) {
 	);
 }
 
+function isPrivatePage(route) {
+	return route === '/login' || route === '/models' || route.startsWith('/write/');
+}
+
 async function checkPage(file) {
 	const route =
 		'/' + path.relative(output, path.dirname(file)).split(path.sep).filter(Boolean).join('/');
-	const url = company.siteUrl + (route === '/' ? '' : route);
+	const url = company.siteUrl + (route === '/' ? '' : `${route}/`);
 	const html = await readFile(file, 'utf8');
 	const tags = [...html.matchAll(/<meta\b[^>]*>/g)].map((match) => attributes(match[0]));
 	const value = (attribute, key) => {
@@ -59,12 +65,21 @@ async function checkPage(file) {
 		description,
 		`${route}: Twitter description mismatch`,
 	);
-	assert.equal(value('property', 'og:url'), url, `${route}: wrong sharing URL`);
 	const canonical = [...html.matchAll(/<link\b[^>]*>/g)]
 		.map((match) => attributes(match[0]))
 		.filter((tag) => tag.rel === 'canonical');
-	assert.equal(canonical.length, 1, `${route}: duplicate/missing canonical`);
-	assert.equal(canonical[0].href, url, `${route}: wrong canonical`);
+	// noindex pages carry no canonical and no og:url (@wawjs/ngx-default CanonicalService).
+	if (isPrivatePage(route)) {
+		assert.equal(canonical.length, 0, `${route}: canonical on a noindex page`);
+		assert.ok(
+			!tags.some((tag) => tag.property === 'og:url'),
+			`${route}: og:url on a noindex page`,
+		);
+	} else {
+		assert.equal(value('property', 'og:url'), url, `${route}: wrong sharing URL`);
+		assert.equal(canonical.length, 1, `${route}: duplicate/missing canonical`);
+		assert.equal(canonical[0].href, url, `${route}: wrong canonical`);
+	}
 	const image = value('property', 'og:image');
 	assert.equal(value('name', 'twitter:image'), image, `${route}: Twitter image mismatch`);
 	assert.equal(value('itemprop', 'image'), image, `${route}: schema image mismatch`);
@@ -75,7 +90,7 @@ async function checkPage(file) {
 		`${route}: missing image asset`,
 	);
 	assert.equal(value('name', 'twitter:card'), 'summary_large_image');
-	const privatePage = route === '/login' || route === '/models' || route.startsWith('/write/');
+	const privatePage = isPrivatePage(route);
 	if (privatePage) {
 		assert.match(value('name', 'robots'), /noindex/);
 		assert.ok(!urls.includes(url), `${route}: private page in sitemap`);
